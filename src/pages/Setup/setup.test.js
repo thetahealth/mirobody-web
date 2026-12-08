@@ -452,8 +452,9 @@ describe("served models", () => {
 
 // `local.tiers` as config.llm.yaml writes it today.
 const TIERS = [
-  { id: "small", agent: "minicpm5-2b", ocr: "glm-ocr", sees: false, download_gb: 3, memory_gb: 5.7, answer_s: 28, checks: null, measured_on: "Apple silicon GPU (Metal), 16 GB" },
-  { id: "large", agent: "qwen3.8-27b", ocr: "glm-ocr", sees: true, download_gb: 14.5, memory_gb: 20, answer_s: 134, checks: null, measured_on: "Apple silicon GPU (Metal), 48 GB" },
+  { id: "small", agent: "minicpm5-2b", ocr: "glm-ocr", sees: false, download_gb: 4.1, memory_gb: 8.2, answer_s: 32, checks: null, measured_on: "Apple silicon GPU (Metal), 48 GB" },
+  { id: "medium", agent: "minicpm5-15b-a2.5b", ocr: "glm-ocr", sees: false, download_gb: 10.6, memory_gb: 12.3, answer_s: 53, checks: null, measured_on: "Apple silicon GPU (Metal), 48 GB" },
+  { id: "large", agent: "qwen3.8-27b", ocr: "glm-ocr", sees: true, download_gb: 14.5, memory_gb: 20.8, answer_s: 138, checks: null, measured_on: "Apple silicon GPU (Metal), 48 GB" },
 ];
 const agentField = (model, def = "minicpm5-2b") => ({ model, default: def, env: "LOCAL_MODEL", in_env_file: false });
 
@@ -478,7 +479,7 @@ describe("pickTier", () => {
 
   it("opens on small when what runs is no size, and on the first when there is no small", () => {
     expect(pickTier({ tiers: TIERS, configured: true, model_fields: { agent: agentField("my-own-model") } })).toBe("small");
-    expect(pickTier({ tiers: [TIERS[1]], configured: true, models: { agent: "x" } })).toBe("large");
+    expect(pickTier({ tiers: [TIERS[2]], configured: true, models: { agent: "x" } })).toBe("large");
     expect(pickTier({ tiers: [] })).toBe("");
     expect(pickTier(undefined)).toBe("");
   });
@@ -514,10 +515,12 @@ describe("figures", () => {
   it("gives every size of today's config a hardware line, and the two ends a badge", () => {
     expect(TIERS.map((tier) => tierHardware(tier.id))).toEqual([
       "setup_tier_hw_light",
+      "setup_tier_hw_medium",
       "setup_tier_hw_large",
     ]);
     expect(TIERS.map((tier) => tierBadge(tier.id))).toEqual([
       "setup_tier_badge_light",
+      "",
       "setup_tier_badge_best",
     ]);
     expect(tierHardware("huge")).toBe("");
@@ -566,7 +569,7 @@ describe("tierOnServer", () => {
   ];
 
   it("is loaded when both models are", () => {
-    expect(tierOnServer(TIERS[1], served)).toBe("loaded");
+    expect(tierOnServer(TIERS[2], served)).toBe("loaded");
   });
 
   it("is unloaded while either is listed but not loaded: the server can fetch it", () => {
@@ -577,7 +580,7 @@ describe("tierOnServer", () => {
   });
 
   it("is missing when either is not listed, a cached file under its repo id included", () => {
-    expect(tierOnServer(TIERS[1], [{ id: "glm-ocr", status: "loaded" }])).toBe("missing");
+    expect(tierOnServer(TIERS[2], [{ id: "glm-ocr", status: "loaded" }])).toBe("missing");
     expect(tierOnServer(TIERS[0], [{ id: "openbmb/MiniCPM5-2B-GGUF:Q4_K_M", status: "ready" }, { id: "glm-ocr", status: "loaded" }])).toBe(
       "missing",
     );

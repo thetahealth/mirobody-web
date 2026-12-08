@@ -178,6 +178,7 @@ export function answerTime(seconds) {
 // What a size needs, by its id.
 const TIER_HARDWARE = {
   small: "setup_tier_hw_light",
+  medium: "setup_tier_hw_medium",
   large: "setup_tier_hw_large",
 };
 const TIER_BADGE = { small: "setup_tier_badge_light", large: "setup_tier_badge_best" };
