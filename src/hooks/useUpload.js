@@ -10,6 +10,7 @@ import getWebSocketManager from "../utils/websocket/WebSocketManager";
 import { requestLanguage } from "../utils/i18n.js";
 import {
   createUploadMessageHandlers,
+  isUploadAuthError,
   processUploadMessage,
 } from "../utils/uploadMessageHandlers";
 
@@ -28,24 +29,14 @@ const useUpload = () => {
   const wsManagerRef = useRef(null); // Lazy initialization - will be created on first use
 
   // Handle 401 Unauthorized errors
-  const handle401Error = useCallback((errorMessage) => {
-    if (!errorMessage) return false;
-    const is401 =
-      errorMessage.includes("401") ||
-      errorMessage.includes("Unauthorized") ||
-      errorMessage.includes("Token expired") ||
-      errorMessage.includes("Authentication failed") ||
-      (errorMessage.toLowerCase().includes("token") &&
-        errorMessage.toLowerCase().includes("invalid"));
+  const handle401Error = useCallback((payload) => {
+    if (!isUploadAuthError(payload)) return false;
 
-    if (is401) {
-      localStorage.removeItem(ACCESS_TOKEN);
-      window.location.href = `/login?redirect=${encodeURIComponent(
-        window.location.pathname,
-      )}`;
-      return true;
-    }
-    return false;
+    localStorage.removeItem(ACCESS_TOKEN);
+    window.location.href = `/login?redirect=${encodeURIComponent(
+      window.location.pathname,
+    )}`;
+    return true;
   }, []);
 
   // WebSocket event handler
@@ -122,7 +113,7 @@ const useUpload = () => {
 
     try {
       // Handle 401 Unauthorized errors first
-      if (handle401Error(lastJsonMessage.message)) return;
+      if (handle401Error(lastJsonMessage)) return;
 
       // Process message using handler map
       processUploadMessage(lastJsonMessage, messageHandlers);
