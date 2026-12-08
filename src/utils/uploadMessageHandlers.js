@@ -257,45 +257,6 @@ export const createUploadMessageHandlers = (deps) => ({
   error: handleError,
 });
 
-const AUTH_ERROR_TYPES = new Set(["error", "upload_error"]);
-
-/**
- * Determine whether a WebSocket upload payload represents an authentication
- * failure (HTTP 401 or invalid/expired token).
- *
- * Only error payloads are checked, and "401" is matched on word boundaries
- * so filenames containing "401" (e.g. IMG_5401.jpeg, 20240115.pdf) never
- * trigger a spurious logout.
- *
- * @param {Object|null|undefined} payload - Parsed WebSocket JSON message
- * @returns {boolean}
- */
-export const isUploadAuthError = (payload) => {
-  if (!payload || typeof payload !== "object") return false;
-
-  if (payload.code === 401 || payload.statusCode === 401) {
-    return true;
-  }
-
-  const isErrorPayload =
-    AUTH_ERROR_TYPES.has(payload.type) ||
-    payload.status === "error" ||
-    payload.status === "failed";
-  if (!isErrorPayload) return false;
-
-  const msg = typeof payload.message === "string" ? payload.message : "";
-  if (!msg) return false;
-
-  const lower = msg.toLowerCase();
-  return (
-    /\b401\b/.test(msg) ||
-    msg.includes("Unauthorized") ||
-    msg.includes("Token expired") ||
-    msg.includes("Authentication failed") ||
-    (lower.includes("token") && lower.includes("invalid"))
-  );
-};
-
 /**
  * Process WebSocket message using handler map
  * @param {Object} message - WebSocket message with type field

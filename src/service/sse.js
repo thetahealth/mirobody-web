@@ -270,10 +270,11 @@ export const sseRequestInstance = async (apiPath, options) => {
         }
       }
     } catch (streamError) {
-      // Check if error is due to abort
+      // Whether the caller stopped the stream is the signal's state, not a
+      // word in the error: a failure whose text said "aborted" ended the
+      // answer with no error shown.
       const isAborted =
-        streamError.name === "AbortError" ||
-        streamError.message?.includes("aborted");
+        streamError.name === "AbortError" || Boolean(signal?.aborted);
 
       if (!isAborted) {
         safeHandleError(SSE_ERROR_TYPE.STREAM_ERROR, streamError.message, {
@@ -291,9 +292,8 @@ export const sseRequestInstance = async (apiPath, options) => {
       options.onclose();
     }
   } catch (error) {
-    // Check if error is due to abort
-    const isAborted =
-      error.name === "AbortError" || error.message?.includes("aborted");
+    // As above: the signal says whether this was a stop, the text does not.
+    const isAborted = error.name === "AbortError" || Boolean(signal?.aborted);
 
     if (!isAborted) {
       // Handle any uncaught errors (network errors, etc.)

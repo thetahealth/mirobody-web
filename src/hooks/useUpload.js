@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState, useRef, useMemo } from "react";
-import { ACCESS_TOKEN } from "../enum/storage";
 import { formatFileSize } from "../utils/file";
 import { v4 as uuidv4 } from "uuid";
 import consola from "consola";
@@ -7,10 +6,10 @@ import { t } from "i18next";
 import { useUploadStore } from "../store/upload";
 import { useDriveStore } from "../store/Drive";
 import getWebSocketManager from "../utils/websocket/WebSocketManager";
+import api from "../api";
 import { requestLanguage } from "../utils/i18n.js";
 import {
   createUploadMessageHandlers,
-  isUploadAuthError,
   processUploadMessage,
 } from "../utils/uploadMessageHandlers";
 
@@ -27,17 +26,6 @@ const useUpload = () => {
   const [lastMessage, setLastMessage] = useState(null);
   const [lastJsonMessage, setLastJsonMessage] = useState(null);
   const wsManagerRef = useRef(null); // Lazy initialization - will be created on first use
-
-  // Handle 401 Unauthorized errors
-  const handle401Error = useCallback((payload) => {
-    if (!isUploadAuthError(payload)) return false;
-
-    localStorage.removeItem(ACCESS_TOKEN);
-    window.location.href = `/login?redirect=${encodeURIComponent(
-      window.location.pathname,
-    )}`;
-    return true;
-  }, []);
 
   // WebSocket event handler
   const handleWebSocketEvent = useCallback((eventType, data, userId) => {
@@ -111,16 +99,17 @@ const useUpload = () => {
   useEffect(() => {
     if (!lastMessage || !lastJsonMessage) return;
 
+    // No message on this socket signs the person out. Every one of them is
+    // progress or a failure the server words itself, and the progress lines
+    // carry the file's name: reading "401" or "token … invalid" out of that
+    // text logged out whoever uploaded IMG_5401.jpeg (thetahealth/mirobody-web#44).
+    // A refused sign-in never arrives here at all; see startUpload.
     try {
-      // Handle 401 Unauthorized errors first
-      if (handle401Error(lastJsonMessage)) return;
-
-      // Process message using handler map
       processUploadMessage(lastJsonMessage, messageHandlers);
     } catch (error) {
       consola.error("useUpload::WebSocket message processing error", error);
     }
-  }, [lastMessage, lastJsonMessage, handle401Error, messageHandlers]);
+  }, [lastMessage, lastJsonMessage, messageHandlers]);
 
   // Convert file to base64
   const fileToBase64 = (file) => {
@@ -161,6 +150,13 @@ const useUpload = () => {
           "useUpload:: startUpload:: Failed to ensure connection:",
           error,
         );
+        // The server refuses an expired or invalid token at the handshake,
+        // before the socket opens, and a browser reports that refusal as code
+        // 1006, the same as a dropped network. So the socket cannot say why it
+        // would not open; one authenticated request can. Its 401 or 403 goes
+        // through the HTTP client's interceptor, the one place that signs a
+        // person back in or sends them to /login, decided by status code.
+        await api.getUserSettings().catch(() => {});
         return { error: t("upload_error_connection") };
       }
 
