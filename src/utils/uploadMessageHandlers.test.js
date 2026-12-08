@@ -1,108 +1,108 @@
-import { describe, it, expect, vi } from "vitest";
+/**
+ * An upload message is handled by its `type`, never by its text. The progress
+ * lines carry the file's name ("Uploading IMG_5401.jpeg: 50.0%"), and the hook
+ * once read "401" out of every message and signed the person out
+ * (thetahealth/mirobody-web#44, whose cases these are). The server refuses an
+ * expired sign-in at the socket's handshake, so no message is a sign-in
+ * failure; the hook asks the HTTP client instead when the socket will not open.
+ */
+import { readFileSync } from "node:fs";
+import { beforeEach, describe, it, expect, vi } from "vitest";
 
 vi.mock("../store/Drive", () => ({
-  useDriveStore: { getState: () => ({ current_drive_user_id: "" }) },
+  useDriveStore: { getState: () => ({ current_drive_user_id: "7" }) },
 }));
 
 vi.mock("../store/upload", () => ({
   useUploadStore: { getState: () => ({ uploading_files: new Map() }) },
 }));
 
-import { isUploadAuthError } from "./uploadMessageHandlers";
+import { createUploadMessageHandlers, processUploadMessage } from "./uploadMessageHandlers";
 
-describe("isUploadAuthError", () => {
-  it("ignores normal upload messages even when the filename contains 401 or auth words", () => {
-    expect(
-      isUploadAuthError({
+const stripComments = (source) =>
+  source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
+
+describe("upload messages carrying 401 or sign-in words", () => {
+  let deps;
+  beforeEach(() => {
+    deps = {
+      addUploadingFile: vi.fn(),
+      updateUploadingProgress: vi.fn(),
+      notePendingDate: vi.fn(),
+      refreshFileList: vi.fn(),
+      removeUploadingFile: vi.fn(),
+    };
+  });
+
+  it("shows progress for a file named IMG_5401.jpeg", () => {
+    const handled = processUploadMessage(
+      {
         type: "file_progress",
+        messageId: "m1",
         status: "uploading",
         progress: 50,
         filename: "IMG_5401.jpeg",
         message: "Uploading IMG_5401.jpeg: 50.0%",
-      }),
-    ).toBe(false);
+      },
+      createUploadMessageHandlers(deps),
+    );
+    expect(handled).toBe(true);
+    expect(deps.updateUploadingProgress).toHaveBeenCalledWith(
+      "m1",
+      50,
+      "uploading",
+      "Uploading IMG_5401.jpeg: 50.0%",
+      "7",
+    );
+  });
 
-    expect(
-      isUploadAuthError({
+  it("marks a received file whose name reads like a sign-in failure", () => {
+    processUploadMessage(
+      {
         type: "file_received",
+        messageId: "m2",
         status: "received",
-        filename: "20240115_report.pdf",
-        message: "File 20240115_report.pdf received successfully",
-      }),
-    ).toBe(false);
-
-    expect(
-      isUploadAuthError({
-        type: "upload_completed",
-        status: "completed",
-        message: "Processed Unauthorized_invalid_token_notes.txt",
-      }),
-    ).toBe(false);
+        progress: 100,
+        filename: "401 Unauthorized invalid token.pdf",
+        message: "File 401 Unauthorized invalid token.pdf received successfully",
+      },
+      createUploadMessageHandlers(deps),
+    );
+    expect(deps.updateUploadingProgress).toHaveBeenCalledTimes(1);
+    expect(deps.updateUploadingProgress.mock.calls[0][0]).toBe("m2");
   });
 
-  it("ignores upload failures whose message happens to embed a filename containing 401", () => {
-    expect(
-      isUploadAuthError({
+  it("fails the one file an upload_error names, whatever its words", () => {
+    processUploadMessage(
+      {
         type: "upload_error",
+        messageId: "m3",
         status: "failed",
-        message: "Failed to process IMG_5401.jpeg",
-      }),
-    ).toBe(false);
+        message: "HTTP 401 Unauthorized: Token expired",
+      },
+      createUploadMessageHandlers(deps),
+    );
+    expect(deps.updateUploadingProgress).toHaveBeenCalledWith(
+      "m3",
+      0,
+      "failed",
+      "HTTP 401 Unauthorized: Token expired",
+      "7",
+    );
+  });
+});
 
-    expect(
-      isUploadAuthError({
-        type: "error",
-        message: "Failed to process 20240115.pdf",
-      }),
-    ).toBe(false);
+describe("useUpload", () => {
+  const hook = stripComments(
+    readFileSync(new URL("../hooks/useUpload.js", import.meta.url), "utf8"),
+  );
+
+  it("never clears the sign-in or leaves the page because of a message", () => {
+    expect(hook).not.toMatch(/ACCESS_TOKEN|removeItem|location\.href/);
   });
 
-  it("detects genuine 401 and invalid/expired token error payloads", () => {
-    expect(
-      isUploadAuthError({
-        type: "error",
-        message: "401 Unauthorized",
-      }),
-    ).toBe(true);
-
-    expect(
-      isUploadAuthError({
-        type: "upload_error",
-        status: "failed",
-        message: "HTTP 401 while uploading",
-      }),
-    ).toBe(true);
-
-    expect(
-      isUploadAuthError({
-        type: "error",
-        message: "Token expired",
-      }),
-    ).toBe(true);
-
-    expect(
-      isUploadAuthError({
-        type: "upload_error",
-        message: "Authentication failed",
-      }),
-    ).toBe(true);
-
-    expect(
-      isUploadAuthError({
-        type: "error",
-        message: "Invalid access token",
-      }),
-    ).toBe(true);
-
-    expect(isUploadAuthError({ code: 401, message: "Unauthorized" })).toBe(true);
-    expect(isUploadAuthError({ statusCode: 401 })).toBe(true);
-  });
-
-  it("handles nullish or malformed payloads safely", () => {
-    expect(isUploadAuthError(null)).toBe(false);
-    expect(isUploadAuthError(undefined)).toBe(false);
-    expect(isUploadAuthError("401")).toBe(false);
-    expect(isUploadAuthError({ type: "error", message: null })).toBe(false);
-    expect(isUploadAuthError({ type: "error", message: 401 })).toBe(false);
+  it("asks the HTTP client why a socket would not open", () => {
+    const connect = hook.slice(hook.indexOf("ensureConnected()"));
+    expect(connect).toMatch(/catch \(error\) \{[\s\S]*?api\.getUserSettings\(\)/);
   });
 });
