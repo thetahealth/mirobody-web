@@ -7,6 +7,7 @@ import {
   captureSetupToken,
   guessPlatform,
   isReady,
+  platformFor,
   keyChoice,
   localChoice,
   localModels,
@@ -32,6 +33,9 @@ import {
   tierHardware,
   tierOnServer,
   liveLookup,
+  machineLine,
+  tierFit,
+  tierSuggested,
 } from "./setup";
 
 // The parts of `window` the token helpers touch.
@@ -143,6 +147,22 @@ describe("sendsToSetup", () => {
     expect(win.storage.get(SETUP_SKIPPED)).toBe("1");
     expect(setupSkipped(win)).toBe(true);
     expect(setupSkipped(fakeWindow("/", { storageThrows: true }))).toBe(false);
+  });
+});
+
+describe("platformFor", () => {
+  it("opens the tab for the machine deploy.sh found, not the browser's", () => {
+    expect(platformFor({ os: "linux", runs_on: "cuda" })).toBe("gpu");
+    expect(platformFor({ os: "wsl", runs_on: "cuda" })).toBe("gpu");
+    expect(platformFor({ os: "darwin", runs_on: "metal" })).toBe("mac");
+    expect(platformFor({ os: "windows", runs_on: "vulkan" })).toBe("windows");
+    expect(platformFor({ os: "linux", runs_on: "vulkan" })).toBe("cpu");
+    expect(platformFor({ os: "linux", runs_on: "cpu" })).toBe("cpu");
+  });
+
+  it("leaves the browser's guess when the server could not tell", () => {
+    expect(platformFor(null)).toBe("");
+    expect(platformFor({})).toBe("");
   });
 });
 
@@ -482,6 +502,73 @@ describe("pickTier", () => {
     expect(pickTier({ tiers: [TIERS[2]], configured: true, models: { agent: "x" } })).toBe("large");
     expect(pickTier({ tiers: [] })).toBe("");
     expect(pickTier(undefined)).toBe("");
+  });
+});
+
+describe("the machine deploy.sh found", () => {
+  const rtx = {
+    memory_gb: 62.6,
+    runs_on: "cuda",
+    gpus: [{ vendor: "nvidia", name: "NVIDIA GeForce RTX 4090", memory_gb: 24, shared: false }],
+    fits: { small: "gpu", medium: "gpu", large: "partial" },
+    recommended: "medium",
+  };
+  const mac = {
+    memory_gb: 48,
+    runs_on: "metal",
+    gpus: [{ vendor: "apple", name: "Apple M4 Pro", memory_gb: 48, shared: true }],
+    fits: { small: "gpu", medium: "gpu", large: "gpu" },
+    recommended: "large",
+  };
+
+  it("opens a new deployment on the size that suits the machine", () => {
+    expect(pickTier({ tiers: TIERS, machine: rtx })).toBe("medium");
+    expect(pickTier({ tiers: TIERS, machine: mac })).toBe("large");
+  });
+
+  it("keeps the size running here over the suggestion", () => {
+    expect(pickTier({ tiers: TIERS, configured: true, models: { agent: "minicpm5-2b" }, machine: mac })).toBe("small");
+  });
+
+  it("falls back to small when the suggestion is no size the page offers, or there is none", () => {
+    expect(pickTier({ tiers: TIERS, machine: { ...rtx, recommended: "" } })).toBe("small");
+    expect(pickTier({ tiers: TIERS, machine: { ...rtx, recommended: "huge" } })).toBe("small");
+    expect(pickTier({ tiers: TIERS, machine: null })).toBe("small");
+  });
+
+  it("says what the machine has, a Mac by its shared memory", () => {
+    expect(machineLine(rtx)).toEqual({
+      key: "setup_machine_gpu",
+      values: { gpu: "NVIDIA GeForce RTX 4090 (24 GB)", ram: 63 },
+    });
+    expect(machineLine(mac)).toEqual({ key: "setup_machine_mac", values: { chip: "Apple M4 Pro", ram: 48 } });
+  });
+
+  it("counts integrated graphics as no GPU, and says nothing without a machine", () => {
+    const igpu = { memory_gb: 16, gpus: [{ vendor: "intel", name: "Intel UHD", memory_gb: 0.1, shared: false }] };
+    expect(machineLine(igpu)).toEqual({ key: "setup_machine_cpu", values: { ram: 16 } });
+    expect(machineLine(null)).toBeNull();
+    expect(machineLine({})).toBeNull();
+  });
+
+  it("names how each size runs, the Mac's GPU as the Mac's", () => {
+    expect(tierFit(rtx, "medium")).toBe("setup_fit_gpu");
+    expect(tierFit(rtx, "large")).toBe("setup_fit_partial");
+    expect(tierFit(mac, "large")).toBe("setup_fit_mac");
+    expect(tierFit({ fits: { large: "cpu" } }, "large")).toBe("setup_fit_cpu");
+    expect(tierFit({ fits: { large: "no" } }, "large")).toBe("setup_fit_no");
+  });
+
+  it("says nothing for a figure nobody measured, or with no machine", () => {
+    expect(tierFit({ fits: { large: "unknown" } }, "large")).toBe("");
+    expect(tierFit(null, "large")).toBe("");
+  });
+
+  it("suggests the one size the server named", () => {
+    expect(tierSuggested(rtx, "medium")).toBe(true);
+    expect(tierSuggested(rtx, "large")).toBe(false);
+    expect(tierSuggested(null, "medium")).toBe(false);
+    expect(tierSuggested({ recommended: "" }, "")).toBe(false);
   });
 });
 
