@@ -38,6 +38,7 @@ import {
   badModelName,
   captureSetupToken,
   guessPlatform,
+  platformFor,
   isReady,
   keyChoice,
   liveLookup,
@@ -57,10 +58,13 @@ import {
   servedChoices,
   skipSetup,
   startCommand,
+  machineLine,
   tierBadge,
+  tierFit,
   tierFor,
   tierHardware,
   tierOnServer,
+  tierSuggested,
 } from "./setup";
 import styles from "./index.module.scss";
 
@@ -153,6 +157,8 @@ export default function Setup() {
         const tier = (first.local?.tiers || []).find((t) => t.id === pickTier(first.local));
         setAgentChoice(tier?.agent || modelDraft(first.local?.model_fields?.agent));
         setOcrChoice(tier?.ocr || modelDraft(first.local?.model_fields?.ocr));
+        const hostPlatform = platformFor(first.local?.machine);
+        if (hostPlatform) setPlatform(hostPlatform);
         if (first.local?.configured) setMode("local");
         setFirstRun(!!first.needed);
       })
@@ -340,6 +346,7 @@ export default function Setup() {
     const mustSignIn = signInRefused || needsSignIn({ needed: setup.needed, signedIn });
     const candidates = local.candidates || [];
     const tiers = local.tiers || [];
+    const machine = machineLine(local.machine);
     const selectedTier = tierFor(tiers, agentChoice, ocrChoice);
     const pairOnServer = lookup && selectedTier ? tierOnServer(selectedTier, lookup.served) : "";
     // Step numbers shift by one when there are sizes to choose first.
@@ -540,6 +547,7 @@ export default function Setup() {
                 <div className={styles.sizes}>
                   <Step n={1}>{t("setup_tier_title")}</Step>
                   <p className={styles.hint}>{t("setup_tier_intro")}</p>
+                  {machine && <p className={styles.machine}>{t(machine.key, machine.values)}</p>}
                   <div className={styles.tiers} role="radiogroup" aria-label={t("setup_tier_title")}>
                     {tiers.map((tier) => (
                       <TierCard
@@ -547,6 +555,8 @@ export default function Setup() {
                         tier={tier}
                         on={selectedTier?.id === tier.id}
                         onServer={lookup ? tierOnServer(tier, lookup.served) : ""}
+                        fit={tierFit(local.machine, tier.id)}
+                        suggested={tierSuggested(local.machine, tier.id)}
                         onSelect={() => pickSize(tier)}
                         t={t}
                         language={i18n.language}
@@ -956,8 +966,8 @@ function Step({ n, children }) {
   );
 }
 
-/** One size: what it runs, what it takes, and where that was measured. */
-function TierCard({ tier, on, onServer, onSelect, t, language }) {
+/** One size: what it runs, what it takes, where that was measured, and how it runs here. */
+function TierCard({ tier, on, onServer, fit, suggested, onSelect, t, language }) {
   const badge = tierBadge(tier.id);
   const hardware = tierHardware(tier.id);
   const download = oneDecimal(tier.download_gb, language);
@@ -975,6 +985,7 @@ function TierCard({ tier, on, onServer, onSelect, t, language }) {
     >
       <span className={styles.tierHead}>
         <span className={styles.tierName}>{t(`setup_tier_name_${tier.id}`, { defaultValue: tier.id })}</span>
+        {suggested && <span className={cx(styles.tierBadge, styles.tierSuggested)}>{t("setup_tier_badge_suggested")}</span>}
         {badge && <span className={styles.tierBadge}>{t(badge)}</span>}
       </span>
       <code className={styles.tierModels}>{tier.ocr ? `${tier.agent} + ${tier.ocr}` : tier.agent}</code>
@@ -994,6 +1005,11 @@ function TierCard({ tier, on, onServer, onSelect, t, language }) {
         <span className={styles.tierMeasured}>{t("setup_tier_measured_on", { machine: tier.measured_on })}</span>
       )}
       {hardware && <span className={styles.tierHardware}>{t(hardware)}</span>}
+      {fit && (
+        <span className={cx(styles.tierFit, fit === "setup_fit_no" ? styles.tierFitNo : fit === "setup_fit_gpu" || fit === "setup_fit_mac" ? styles.tierFitOk : styles.tierFitSlow)}>
+          {t(fit)}
+        </span>
+      )}
       {onServer && (
         <span
           className={cx(

@@ -87,12 +87,31 @@ export const sendsToSetup = ({ modelSetup, pathname, skipped }) =>
  * cannot tell: WebGL's renderer string and WebGPU's adapter name the GPU of
  * the machine running the browser, which need not be the one running Docker,
  * browsers may mask them, and a GPU says nothing of the NVIDIA Container
- * Toolkit the `local` profile needs. The NVIDIA tab is one click away.
+ * Toolkit the `local` profile needs. What deploy.sh found on the host, when
+ * the server has it, replaces this guess (`platformFor`).
  */
 export function guessPlatform(nav = navigator) {
   const platform = nav?.userAgentData?.platform || nav?.platform || "";
   if (/mac/i.test(platform)) return "mac";
   if (/win/i.test(platform)) return "windows";
+  return "cpu";
+}
+
+/**
+ * The tab for the machine deploy.sh found on the Docker host (`local.machine`),
+ * which is the machine that runs the models, unlike the browser's: an NVIDIA
+ * GPU the `local` profile can use, a Mac (llama.cpp on the Mac itself), a
+ * Windows PC with another GPU (native Vulkan), else the no-GPU container.
+ * "" when the server could not tell, and the browser's guess stands.
+ *
+ * @param {object} machine - `local.machine`
+ * @returns {"" | "mac" | "windows" | "gpu" | "cpu"}
+ */
+export function platformFor(machine) {
+  if (!machine?.runs_on) return "";
+  if (machine.runs_on === "cuda") return "gpu";
+  if (machine.runs_on === "metal") return "mac";
+  if (machine.os === "windows" || machine.os === "wsl") return "windows";
   return "cpu";
 }
 
@@ -132,12 +151,15 @@ export function startCommand(platform, preset) {
  */
 
 /**
- * The size the page opens on: the one running here, else "small".
+ * The size the page opens on: the one running here; else the one that suits
+ * this machine (`local.machine.recommended`, from what deploy.sh found on
+ * the host); else "small".
  *
  * "Running here" needs local models set up, or LOCAL_MODEL naming one.
  * Before that the agent's model is only config.llm.yaml's default for an
  * entry nothing calls yet, which is not a choice anyone made, so a new
- * deployment opens on small: the size an ordinary computer runs.
+ * deployment opens on the suggested size, or on small: the size an ordinary
+ * computer runs.
  *
  * @param {object} local - `GET /api/setup`'s `local`
  * @returns {string} a tier id, or "" when the server offers none
@@ -148,8 +170,55 @@ export function pickTier(local) {
   const current = field?.model || local?.models?.agent || "";
   const chosen = Boolean(local?.configured) || Boolean(field?.model && field?.default && field.model !== field.default);
   const running = chosen ? tiers.find((tier) => tier.agent === current) : null;
-  return (running || tiers.find((tier) => tier.id === "small") || tiers[0])?.id || "";
+  const suggested = tiers.find((tier) => tier.id === local?.machine?.recommended);
+  return (running || suggested || tiers.find((tier) => tier.id === "small") || tiers[0])?.id || "";
 }
+
+/*
+ * This machine, as `GET /api/setup`'s `local.machine` has it when the page
+ * holds the setup token and deploy.sh could ask the host: its GPUs and
+ * memory, how each size runs on it ("gpu", "partial" with some of a mixture
+ * of experts' experts in system memory, "cpu", "no", "unknown") and the
+ * size to suggest. Null when nothing could tell.
+ */
+
+/**
+ * The line that says what the machine has, as an i18n key and its values,
+ * or null when the server did not say.
+ *
+ * @param {object} machine - `local.machine`
+ * @returns {{key: string, values: object} | null}
+ */
+export function machineLine(machine) {
+  if (!machine || typeof machine.memory_gb !== "number") return null;
+  const ram = Math.round(machine.memory_gb);
+  const gpus = machine.gpus || [];
+  const shared = gpus.find((gpu) => gpu.shared);
+  if (shared) return { key: "setup_machine_mac", values: { chip: shared.name, ram } };
+  // The same rule as the server's: integrated graphics is no GPU for the models.
+  const own = gpus.filter((gpu) => !gpu.shared && gpu.memory_gb >= 4);
+  if (!own.length) return { key: "setup_machine_cpu", values: { ram } };
+  const gpu = own.map((g) => `${g.name} (${Math.round(g.memory_gb)} GB)`).join(", ");
+  return { key: "setup_machine_gpu", values: { gpu, ram } };
+}
+
+const FIT_KEYS = { partial: "setup_fit_partial", cpu: "setup_fit_cpu", no: "setup_fit_no" };
+
+/**
+ * How a size runs on this machine, as an i18n key, or "" when the server
+ * cannot tell (no machine, or a figure nobody measured).
+ *
+ * @param {object} machine - `local.machine`
+ * @param {string} id - a tier id
+ */
+export function tierFit(machine, id) {
+  const fit = machine?.fits?.[id];
+  if (fit === "gpu") return machine.runs_on === "metal" ? "setup_fit_mac" : "setup_fit_gpu";
+  return FIT_KEYS[fit] || "";
+}
+
+/** Whether the size is the one to suggest for this machine. */
+export const tierSuggested = (machine, id) => Boolean(id) && machine?.recommended === id;
 
 /** The tier a pair of models makes up, if it is one. */
 export const tierFor = (tiers, agent, ocr) =>
@@ -178,6 +247,7 @@ export function answerTime(seconds) {
 // What a size needs, by its id.
 const TIER_HARDWARE = {
   small: "setup_tier_hw_light",
+  medium: "setup_tier_hw_medium",
   large: "setup_tier_hw_large",
 };
 const TIER_BADGE = { small: "setup_tier_badge_light", large: "setup_tier_badge_best" };
