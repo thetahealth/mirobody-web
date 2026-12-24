@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { SETUP_SKIPPED, SETUP_TOKEN } from "../../enum/storage.js";
 import {
   answerTime,
+  badAddress,
   badModelName,
   captureSetupToken,
   guessPlatform,
@@ -14,7 +15,9 @@ import {
   modelDraft,
   modelEditable,
   modelInEffect,
+  modelRequired,
   modelToSend,
+  needsAddress,
   needsSignIn,
   notServed,
   offersDefault,
@@ -415,12 +418,61 @@ describe("keyChoice", () => {
     });
   });
 
+  it("sends the address typed for an endpoint the person names", () => {
+    const endpointField = field({ model: "", default: "", env: "OPENAI_COMPATIBLE_CHAT_MODEL" });
+    expect(
+      keyChoice({
+        provider: "OPENAI_COMPATIBLE_API_KEY",
+        apiKey: "k-1",
+        chatField: endpointField,
+        chatTyped: " gpt-oss-120b ",
+        baseUrl: " https://gateway.example.com/v1 ",
+      }),
+    ).toEqual({
+      mode: "key",
+      name: "OPENAI_COMPATIBLE_API_KEY",
+      value: "k-1",
+      model: "gpt-oss-120b",
+      base_url: "https://gateway.example.com/v1",
+    });
+  });
+
   it("works for a server that sends no model fields", () => {
     expect(keyChoice({ provider: "OPENAI_API_KEY", apiKey: "sk-1", chatTyped: "gpt-x" })).toEqual({
       mode: "key",
       name: "OPENAI_API_KEY",
       value: "sk-1",
     });
+  });
+});
+
+describe("an endpoint the person names", () => {
+  const address = (over = {}) => ({ env: "OPENAI_COMPATIBLE_BASE_URL", value: "", in_env_file: false, ...over });
+
+  it("asks for an address unless .env already gives one", () => {
+    expect(needsAddress({ name: "OPENAI_COMPATIBLE_API_KEY", base_url: address() })).toBe(true);
+    expect(needsAddress({ name: "OPENAI_COMPATIBLE_API_KEY", base_url: address({ in_env_file: true }) })).toBe(false);
+  });
+
+  it("asks a vendor for none, nor a server that sends no address", () => {
+    expect(needsAddress({ name: "OPENROUTER_API_KEY", base_url: null })).toBe(false);
+    expect(needsAddress({ name: "OPENROUTER_API_KEY" })).toBe(false);
+    expect(needsAddress(undefined)).toBe(false);
+  });
+
+  it("takes http(s) addresses only, as the server does", () => {
+    expect(badAddress(" https://gateway.example.com/v1 ")).toBe(false);
+    expect(badAddress("http://localhost:8000/v1")).toBe(false);
+    expect(badAddress("gateway.example.com/v1")).toBe(true);
+    expect(badAddress("https://")).toBe(true);
+    expect(badAddress("")).toBe(true);
+  });
+
+  it("needs a model typed while it has none to start from", () => {
+    expect(modelRequired(field({ model: "", default: "", env: "OPENAI_COMPATIBLE_CHAT_MODEL" }))).toBe(true);
+    expect(modelRequired(field({ model: "gpt-oss-120b", default: "", env: "OPENAI_COMPATIBLE_CHAT_MODEL" }))).toBe(false);
+    expect(modelRequired(field())).toBe(false);
+    expect(modelRequired(field({ model: "", default: "", in_env_file: true }))).toBe(false);
   });
 });
 
