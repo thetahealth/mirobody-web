@@ -146,6 +146,7 @@ const HistoryList = () => {
             idsToDelete.map((id) => deleteHistory({ session_id: id })),
           );
           message.success(t("delete_history_success"));
+          refreshHistory();
 
           // Check if deleted session is the current active session
           if (current_session_id === sessionId) {
@@ -153,15 +154,12 @@ const HistoryList = () => {
               (item) => item.session_id !== sessionId,
             );
             if (remainingSessions.length > 0) {
-              await switchSession(remainingSessions[0]);
+              switchSession(remainingSessions[0]);
             } else {
               useChatStore.getState().startNewChat();
               navigate("/ask");
             }
           }
-
-          // Refresh history list
-          refreshHistory();
         } catch (error) {
           consola.error("ERROR: handleDeleteHistory", error);
           message.error(t("delete_history_error"));
