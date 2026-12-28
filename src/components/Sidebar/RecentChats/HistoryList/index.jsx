@@ -37,6 +37,9 @@ const HistoryList = () => {
   const switchSession = useChartDataStore((state) => state.switchSession);
   const chartData = useChartDataStore((state) => state.chartData);
   const refreshHistory = useChatHistoryStore((state) => state.refreshHistory);
+  const removeSessionsFromLists = useChatHistoryStore(
+    (state) => state.removeSessionsFromLists,
+  );
   /* click chat item */
   const onChatItemClick = (session) => {
     switchSession(session);
@@ -146,6 +149,7 @@ const HistoryList = () => {
             idsToDelete.map((id) => deleteHistory({ session_id: id })),
           );
           message.success(t("delete_history_success"));
+          removeSessionsFromLists([sessionId, ...idsToDelete]);
           refreshHistory();
 
           // Check if deleted session is the current active session
