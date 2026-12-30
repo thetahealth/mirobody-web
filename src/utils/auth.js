@@ -70,53 +70,6 @@ export const adoptSharedSession = () => {
 };
 
 /**
- * Build OAuth callback URL with authorization code
- * @param {string} redirectUri - Base redirect URI
- * @param {string} code - Authorization code
- * @param {string|null} state - Optional state parameter
- * @returns {string} - Complete callback URL
- */
-export const buildOAuthCallbackUrl = (redirectUri, code, state = null) => {
-  const callbackUrl = new URL(redirectUri);
-  callbackUrl.searchParams.set("code", code);
-  if (state) {
-    callbackUrl.searchParams.set("state", state);
-  }
-  return callbackUrl.toString();
-};
-
-/**
- * Determine OAuth redirect URL based on response data
- * @param {Object} data - OAuth response data
- * @param {URLSearchParams} oauthParams - OAuth request parameters
- * @returns {{ url: string, type: string } | null} - Redirect info or null
- */
-export const getOAuthRedirectInfo = (data, oauthParams) => {
-  // Direct location redirect
-  if (data.location) {
-    return { url: data.location, type: "location" };
-  }
-
-  // Authorization code flow
-  if (data.code) {
-    const url = buildOAuthCallbackUrl(
-      oauthParams.get("redirect_uri"),
-      data.code,
-      oauthParams.get("state"),
-    );
-    return { url, type: "code" };
-  }
-
-  // Backend provided redirect
-  if (data.redirect) {
-    return { url: data.redirect, type: "redirect" };
-  }
-
-  // Fallback to drive page
-  return { url: `${window.location.origin}/data`, type: "fallback" };
-};
-
-/**
  * Get all localStorage keys as array
  * @returns {string[]}
  */

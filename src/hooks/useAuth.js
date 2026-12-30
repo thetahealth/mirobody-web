@@ -1,7 +1,8 @@
 import { useAccountStore } from "../store/account";
 import api from "../api";
 import consola from "consola";
-import { saveAccessToken, getOAuthRedirectInfo } from "../utils/auth";
+import { saveAccessToken } from "../utils/auth";
+import { getOAuthRedirectInfo } from "../utils/oauthRedirect";
 import {
   isWebAuthnSupported,
   startRegistration,
@@ -147,6 +148,11 @@ const useAuth = () => {
       if (redirectInfo.type === "fallback") {
         consola.warn(
           "No callback information in response, redirecting to upload page",
+        );
+      }
+      if (redirectInfo.type === "refused") {
+        consola.error(
+          "Oauth2 Authorize: refused a redirect whose scheme the browser would run or read itself",
         );
       }
 
