@@ -340,6 +340,12 @@
   gap: 10px;
 }
 
+// A key for an endpoint the person names: the last card, across both columns,
+// so "any other" reads apart from the vendors above it.
+.providerAny {
+  grid-column: 1 / -1;
+}
+
 .provider {
   display: flex;
   flex-direction: column;
@@ -382,6 +388,14 @@
   font-size: 14px;
   font-weight: 600;
   color: var(--color-text-primary);
+}
+
+// What the endpoint card says in place of a model id. Prose, so it wraps: a
+// 1fr track does not shrink below a no-wrap line, and in the model id's style
+// this sentence pushed the grid under the key column (English, #424).
+.providerNote {
+  font-size: 12px;
+  color: var(--color-text-muted);
 }
 
 .providerModel {

@@ -35,6 +35,7 @@ import LanguageSwitch from "../Login/components/LanguageSwitch";
 import { loginReturningTo } from "../Login/returnPath";
 import {
   answerTime,
+  badAddress,
   badModelName,
   captureSetupToken,
   guessPlatform,
@@ -47,6 +48,8 @@ import {
   modelDraft,
   modelEditable,
   modelInEffect,
+  modelRequired,
+  needsAddress,
   needsSignIn,
   notServed,
   offersDefault,
@@ -104,6 +107,8 @@ export default function Setup() {
   // The model names typed for the chosen service; they start as the ones in use.
   const [chatModel, setChatModel] = useState("");
   const [utilsModel, setUtilsModel] = useState("");
+  // The address typed for a key that names no endpoint of its own.
+  const [endpoint, setEndpoint] = useState("");
   const [platform, setPlatform] = useState(guessPlatform);
   const [baseUrl, setBaseUrl] = useState("");
   // The local pair: a size sets both, "Other model" either one. A lookup of
@@ -154,6 +159,7 @@ export default function Setup() {
         setProvider(preselected?.key || "");
         setChatModel(modelDraft(preselected?.chat_model));
         setUtilsModel(modelDraft(preselected?.utils_model));
+        setEndpoint(preselected?.base_url?.value || "");
         const tier = (first.local?.tiers || []).find((t) => t.id === pickTier(first.local));
         setAgentChoice(tier?.agent || modelDraft(first.local?.model_fields?.agent));
         setOcrChoice(tier?.ocr || modelDraft(first.local?.model_fields?.ocr));
@@ -210,6 +216,7 @@ export default function Setup() {
     setProvider(p.key);
     setChatModel(modelDraft(p.chat_model));
     setUtilsModel(modelDraft(p.utils_model));
+    setEndpoint(p.base_url?.value || "");
     edited();
   };
 
@@ -310,6 +317,7 @@ export default function Setup() {
           chatTyped: chatModel,
           utilsField: chosen?.utils_model,
           utilsTyped: utilsModel,
+          baseUrl: needsAddress(chosen) ? endpoint : "",
         }),
       );
     } else {
@@ -335,14 +343,19 @@ export default function Setup() {
     const localSaved = mode === "local" && savedMode === "local" && local.configured;
     const command = startCommand(platform, local.preset || DEFAULT_PRESET);
     const chatInEffect = modelInEffect(chosen?.chat_model, chatModel);
-    const utilsInEffect = modelInEffect(chosen?.utils_model, utilsModel);
+    // An endpoint the person names reads documents with the chat model
+    // unless another is typed for them (config.llm.yaml, openai-compatible-utils).
+    const utilsInEffect =
+      modelInEffect(chosen?.utils_model, utilsModel) || (chosen?.base_url ? chatInEffect : "");
     const badName =
       (modelEditable(chosen?.chat_model) && badModelName(chatModel)) ||
       (modelEditable(chosen?.utils_model) && badModelName(utilsModel));
+    const incomplete =
+      (needsAddress(chosen) && badAddress(endpoint)) || (modelRequired(chosen?.chat_model) && !chatModel.trim());
     const canSubmit =
       token &&
       !saving &&
-      (mode === "local" ? missing.length === 0 : Boolean(provider && apiKey.trim() && !badName));
+      (mode === "local" ? missing.length === 0 : Boolean(provider && apiKey.trim() && !badName && !incomplete));
     const mustSignIn = signInRefused || needsSignIn({ needed: setup.needed, signedIn });
     const candidates = local.candidates || [];
     const tiers = local.tiers || [];
@@ -454,6 +467,7 @@ export default function Setup() {
                       key={p.key}
                       className={cx(
                         styles.provider,
+                        p.base_url && styles.providerAny,
                         provider === p.key && styles.providerOn,
                         p.in_env_file && styles.providerFixed,
                       )}
@@ -467,9 +481,9 @@ export default function Setup() {
                         disabled={p.in_env_file}
                         onChange={() => pickProvider(p)}
                       />
-                      <span className={styles.providerName}>{p.label}</span>
-                      <span className={styles.providerModel}>
-                        {p.in_env_file ? t("setup_key_in_env") : p.model}
+                      <span className={styles.providerName}>{providerLabel(p, t)}</span>
+                      <span className={p.base_url && !p.in_env_file ? styles.providerNote : styles.providerModel}>
+                        {p.in_env_file ? t("setup_key_in_env") : p.model || (p.base_url ? t("setup_endpoint_any_model") : "")}
                       </span>
                     </label>
                   ))}
@@ -484,11 +498,14 @@ export default function Setup() {
                       setChatModel(value);
                       edited();
                     }}
-                    hint={t("setup_model_hint", { label: chosen.label })}
+                    placeholder={chosen.base_url ? t("setup_endpoint_model_placeholder") : ""}
+                    hint={
+                      chosen.base_url ? t("setup_model_hint_endpoint") : t("setup_model_hint", { label: chosen.label })
+                    }
                     t={t}
                   />
                 )}
-                {chosen && modelDraft(chosen.utils_model) && (
+                {chosen && (modelDraft(chosen.utils_model) || modelEditable(chosen.utils_model)) && (
                   <details className={styles.advanced}>
                     <summary>{t("setup_advanced")}</summary>
                     <ModelField
@@ -500,18 +517,48 @@ export default function Setup() {
                         setUtilsModel(value);
                         edited();
                       }}
+                      placeholder={chosen.base_url ? chatModel.trim() : ""}
+                      hint={chosen.base_url ? t("setup_utils_model_hint_endpoint") : ""}
                       t={t}
                     />
                   </details>
                 )}
               </div>
               <div className={styles.column}>
-                <Step n={2}>{t("setup_key_paste")}</Step>
-                {chosen && (
+                <Step n={2}>{t(chosen?.base_url ? "setup_key_paste_endpoint" : "setup_key_paste")}</Step>
+                {chosen?.get_key_url && (
                   <a href={chosen.get_key_url} target="_blank" rel="noreferrer" className={styles.link}>
                     {t("setup_key_get_for", { label: chosen.label })}
                     <IconExternalLink size={13} stroke={1.8} aria-hidden="true" />
                   </a>
+                )}
+                {chosen?.base_url && (
+                  <div className={styles.modelField}>
+                    <label htmlFor="setup-endpoint" className={styles.fieldLabel}>
+                      {t("setup_endpoint_label")}
+                    </label>
+                    <input
+                      id="setup-endpoint"
+                      className={styles.input}
+                      type="url"
+                      value={chosen.base_url.in_env_file ? chosen.base_url.value : endpoint}
+                      readOnly={chosen.base_url.in_env_file}
+                      placeholder="https://…/v1"
+                      autoComplete="off"
+                      spellCheck={false}
+                      aria-invalid={(needsAddress(chosen) && endpoint.trim() && badAddress(endpoint)) || undefined}
+                      onChange={(e) => {
+                        setEndpoint(e.target.value);
+                        edited();
+                      }}
+                    />
+                    {chosen.base_url.in_env_file && (
+                      <small>{t("setup_model_in_env", { env: chosen.base_url.env })}</small>
+                    )}
+                    {needsAddress(chosen) && endpoint.trim() && badAddress(endpoint) && (
+                      <small className={styles.fieldError}>{t("setup_endpoint_bad")}</small>
+                    )}
+                  </div>
                 )}
                 <input
                   className={styles.input}
@@ -742,9 +789,11 @@ export default function Setup() {
             <span>
               {mode === "local"
                 ? t("setup_privacy_local")
-                : chosen
-                  ? t("setup_privacy_key", { label: chosen.label })
-                  : t("setup_key_privacy")}
+                : chosen?.base_url
+                  ? t("setup_privacy_endpoint")
+                  : chosen
+                    ? t("setup_privacy_key", { label: chosen.label })
+                    : t("setup_key_privacy")}
             </span>
           </p>
 
@@ -892,12 +941,22 @@ function Choice({ on, tone, icon, badge, title, desc, facts, onSelect }) {
 }
 
 /**
+ * What a choice is called. The server names vendors; a key for an endpoint the
+ * person names is a description, so it is translated here.
+ */
+function providerLabel(p, t) {
+  return p.base_url ? t("setup_provider_endpoint", { defaultValue: p.label }) : p.label;
+}
+
+/**
  * A model's name beside a key. Editable where the deployment may change it,
  * read-only where .env sets it (which always wins) or the config names no
  * variable for it; the configured default is one click away.
  */
-function ModelField({ id, label, field, value, onChange, hint, t }) {
-  if (!modelDraft(field)) return null;
+function ModelField({ id, label, field, value, onChange, hint, placeholder, t }) {
+  // An entry that ships with no model (an endpoint the person names) still
+  // asks for one when the deployment may set it.
+  if (!modelDraft(field) && !modelEditable(field)) return null;
   const editable = modelEditable(field);
   const bad = editable && badModelName(value);
   return (
@@ -911,7 +970,7 @@ function ModelField({ id, label, field, value, onChange, hint, t }) {
         type="text"
         value={editable ? value : modelDraft(field)}
         readOnly={!editable}
-        placeholder={field.default}
+        placeholder={field.default || placeholder}
         autoComplete="off"
         spellCheck={false}
         aria-invalid={bad || undefined}

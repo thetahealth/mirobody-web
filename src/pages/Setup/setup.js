@@ -381,13 +381,31 @@ export const offersDefault = (field, typed) =>
 export const modelInEffect = (field, typed) =>
   (modelEditable(field) && String(typed || "").trim()) || field?.model || field?.default || "";
 
+/*
+ * A key for an endpoint the person names (`openai-compatible` in
+ * config.llm.yaml): no vendor, so no link to get a key, no address of its own
+ * and no model to start from. `GET /api/setup` gives such a choice a
+ * `base_url` of `{env, value, in_env_file}`; a vendor's is null.
+ */
+
+/** Whether the page must send an address with this key: it has none, and .env sets none. */
+export const needsAddress = (provider) => Boolean(provider?.base_url) && !provider.base_url.in_env_file;
+
+/** An address the server would refuse: it takes http(s) URLs only. */
+export const badAddress = (typed) => !/^https?:\/\/\S+$/.test(String(typed || "").trim());
+
+/** Whether a model must be typed: the entry ships with none, and none is in use. */
+export const modelRequired = (field) => modelEditable(field) && !field?.model && !field?.default;
+
 /** `POST /api/setup` for a key, with a model name only where one changed. */
-export function keyChoice({ provider, apiKey, chatField, chatTyped, utilsField, utilsTyped }) {
+export function keyChoice({ provider, apiKey, chatField, chatTyped, utilsField, utilsTyped, baseUrl }) {
   const body = { mode: "key", name: provider, value: String(apiKey || "").trim() };
   const model = modelToSend(chatField, chatTyped);
   const utilsModel = modelToSend(utilsField, utilsTyped);
+  const address = String(baseUrl || "").trim();
   if (model) body.model = model;
   if (utilsModel) body.utils_model = utilsModel;
+  if (address) body.base_url = address;
   return body;
 }
 
