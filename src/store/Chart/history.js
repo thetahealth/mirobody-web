@@ -458,5 +458,25 @@ export const useChatHistoryStore = create(
         }
       });
     },
+
+    /* drop deleted sessions from both lists at once. A refresh alone keeps the
+       row of the session on screen when the server no longer lists it (it may
+       be one the server does not know yet), so a deleted conversation came
+       back to the sidebar while the next one was still loading. */
+    removeSessionsFromLists: (session_ids) => {
+      const removed = new Set(session_ids);
+      const keep = (row) => !removed.has(row.session_id);
+      set((state) => {
+        state.conversation_list_raw = state.conversation_list_raw.filter(keep);
+        state.conversation_list = foldSiblingSummaries(
+          state.conversation_list_raw,
+        );
+        state.person_list.forEach((person) => {
+          if (!person.sessions_raw) return;
+          person.sessions_raw = person.sessions_raw.filter(keep);
+          person.sessions = foldSiblingSummaries(person.sessions_raw);
+        });
+      });
+    },
   })),
 );
